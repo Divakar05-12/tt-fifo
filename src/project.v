@@ -1,27 +1,88 @@
-/*
- * Copyright (c) 2024 Your Name
- * SPDX-License-Identifier: Apache-2.0
- */
 
 `default_nettype none
 
-module tt_um_example (
-    input  wire [7:0] ui_in,    // Dedicated inputs
-    output wire [7:0] uo_out,   // Dedicated outputs
-    input  wire [7:0] uio_in,   // IOs: Input path
-    output wire [7:0] uio_out,  // IOs: Output path
-    output wire [7:0] uio_oe,   // IOs: Enable path (active high: 0=input, 1=output)
-    input  wire       ena,      // always 1 when the design is powered, so you can ignore it
-    input  wire       clk,      // clock
-    input  wire       rst_n     // reset_n - low to reset
+module tt_um_divakar05_12_fifo (
+    input  wire [7:0] ui_in,
+    output wire [7:0] uo_out,
+
+    input  wire [7:0] uio_in,
+    output wire [7:0] uio_out,
+    output wire [7:0] uio_oe,
+
+    input  wire       ena,
+    input  wire       clk,
+    input  wire       rst_n
 );
 
-  // All output pins must be assigned. If not used, assign to 0.
-  assign uo_out  = ui_in + uio_in;  // Example: ou_out is the sum of ui_in and uio_in
-  assign uio_out = 0;
-  assign uio_oe  = 0;
+    // FIFO memory: 4 locations, 8 bits each
+    reg [7:0] mem [0:3];
 
-  // List all unused inputs to prevent warnings
-  wire _unused = &{ena, clk, rst_n, 1'b0};
+    // Read and write pointers
+    reg [1:0] wr_ptr;
+    reg [1:0] rd_ptr;
+
+    // FIFO occupancy counter
+    reg [2:0] count;
+
+    wire wr_en = uio_in[0];
+    wire rd_en = uio_in[1];
+
+    wire full  = (count == 3'd4);
+    wire empty = (count == 3'd0);
+
+    wire write_ok = ena && wr_en && (!full || (rd_en && !empty));
+    wire read_ok  = ena && rd_en && !empty;
+
+    // FIFO sequential operation
+    always @(posedge clk) begin
+
+        if (!rst_n) begin
+            wr_ptr <= 2'd0;
+            rd_ptr <= 2'd0;
+            count  <= 3'd0;
+        end
+
+        else begin
+
+            // Write operation
+            if (write_ok) begin
+                mem[wr_ptr] <= ui_in;
+                wr_ptr <= wr_ptr + 2'd1;
+            end
+
+            // Read operation
+            if (read_ok) begin
+                rd_ptr <= rd_ptr + 2'd1;
+            end
+
+            // Update FIFO count
+            case ({write_ok, read_ok})
+
+                2'b10: count <= count + 1'b1;
+
+                2'b01: count <= count - 1'b1;
+
+                default: count <= count;
+
+            endcase
+
+        end
+    end
+
+    // Data output
+    assign uo_out = empty ? 8'd0 : mem[rd_ptr];
+
+    // Status outputs
+    assign uio_out = {
+        4'b0000,
+        count[1:0],
+        empty,
+        full
+    };
+
+    // Enable lower four bidirectional pins as outputs
+    assign uio_oe = 8'b00001111;
 
 endmodule
+
+`default_nettype wire
