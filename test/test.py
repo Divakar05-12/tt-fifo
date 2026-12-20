@@ -1,40 +1,81 @@
-# SPDX-FileCopyrightText: © 2024 Tiny Tapeout
-# SPDX-License-Identifier: Apache-2.0
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import RisingEdge, Timer
+
+
+async def clock_cycle(dut):
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
 
 
 @cocotb.test()
-async def test_project(dut):
-    dut._log.info("Start")
+async def test_fifo(dut):
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
-    cocotb.start_soon(clock.start())
+    dut._log.info("Starting FIFO verification")
 
-    # Reset
-    dut._log.info("Reset")
+    # Start clock
+    cocotb.start_soon(
+        Clock(dut.clk, 10, unit="ns").start()
+    )
+
+    # Initialize
     dut.ena.value = 1
     dut.ui_in.value = 0
     dut.uio_in.value = 0
+
+    # Active-low reset
     dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 10)
+    await clock_cycle(dut)
+
     dut.rst_n.value = 1
+    await clock_cycle(dut)
 
-    dut._log.info("Test project behavior")
+    # Check empty condition
+    assert int(dut.uio_out.value) & 2
+    dut._log.info("PASS: FIFO reset and empty check")
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
+    # Write four data values
+    data_values = [10, 20, 30, 40]
 
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
+    for data in data_values:
+        dut.ui_in.value = data
+        dut.uio_in.value = 1
+        await clock_cycle(dut)
 
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
+    dut.uio_in.value = 0
 
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+    # Check full condition
+    assert int(dut.uio_out.value) & 1
+    dut._log.info("PASS: FIFO full check")
+
+    # Read and verify FIFO ordering
+    for expected in data_values:
+
+        actual = int(dut.uo_out.value)
+
+        assert actual == expected, (
+            f"Expected {expected}, got {actual}"
+        )
+
+        dut.uio_in.value = 2
+        await clock_cycle(dut)
+
+    dut.uio_in.value = 0
+
+    # Check empty after reading all entries
+    assert int(dut.uio_out.value) & 2
+
+    dut._log.info("PASS: FIFO data ordering")
+    dut._log.info("PASS: FIFO empty check")
+
+    # Check that an empty FIFO does not accept a read
+    dut.uio_in.value = 2
+    await clock_cycle(dut)
+
+    assert int(dut.uio_out.value) & 2
+
+    dut.uio_in.value = 0
+
+    dut._log.info("PASS: Underflow protection")
+    dut._log.info("FIFO verification completed successfully")
