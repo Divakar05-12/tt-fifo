@@ -24,24 +24,25 @@ module tt_um_divakar05_12_fifo (
     // FIFO occupancy counter
     reg [2:0] count;
 
+    // Control inputs
     wire wr_en = uio_in[0];
     wire rd_en = uio_in[1];
 
+    // FIFO status
     wire full  = (count == 3'd4);
     wire empty = (count == 3'd0);
 
+    // Read and write conditions
     wire write_ok = ena && wr_en && (!full || (rd_en && !empty));
     wire read_ok  = ena && rd_en && !empty;
 
     // FIFO sequential operation
     always @(posedge clk) begin
-
         if (!rst_n) begin
             wr_ptr <= 2'd0;
             rd_ptr <= 2'd0;
             count  <= 3'd0;
         end
-
         else begin
 
             // Write operation
@@ -57,19 +58,16 @@ module tt_um_divakar05_12_fifo (
 
             // Update FIFO count
             case ({write_ok, read_ok})
-
                 2'b10: count <= count + 1'b1;
-
                 2'b01: count <= count - 1'b1;
-
                 default: count <= count;
-
             endcase
-
         end
     end
 
-    
+    // FIFO DATA OUTPUT
+    assign uo_out = empty ? 8'b00000000 : mem[rd_ptr];
+
     // Status outputs
     assign uio_out = {
         2'b00,
@@ -79,10 +77,8 @@ module tt_um_divakar05_12_fifo (
         2'b00
     };
 
-    // uio[0:1] are inputs.
-    // uio[2:5] are outputs.
+    // uio[2:5] are outputs
     assign uio_oe = 8'b00111100;
-
 
 endmodule
 
