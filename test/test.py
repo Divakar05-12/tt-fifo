@@ -1,13 +1,15 @@
-
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import RisingEdge, Timer
 
+CLK_PERIOD_NS = 100   # slow clock so gate-level delays (#1 per cell) fully settle
+SETTLE_NS = 20        # wait after each edge before sampling or changing inputs
+
 
 async def clock_cycle(dut):
-    """Wait for a rising edge and allow RTL updates."""
+    """Wait for a rising edge, then let the gate-level netlist settle."""
     await RisingEdge(dut.clk)
-    await Timer(1, unit="ns")
+    await Timer(SETTLE_NS, unit="ns")
 
 
 def get_status(dut):
@@ -47,20 +49,20 @@ async def test_fifo(dut):
     dut.ui_in.value = 0
     dut.uio_in.value = 0
 
-    # Start 10 ns clock
     cocotb.start_soon(
-        Clock(dut.clk, 10, unit="ns").start()
+        Clock(dut.clk, CLK_PERIOD_NS, unit="ns").start()
     )
 
     # ------------------------------------------------
-    # 2. Apply reset
+    # 2. Apply reset (several cycles so every flop is reset)
     # ------------------------------------------------
 
-    await clock_cycle(dut)
-    await clock_cycle(dut)
+    for _ in range(5):
+        await clock_cycle(dut)
 
     dut.rst_n.value = 1
 
+    await clock_cycle(dut)
     await clock_cycle(dut)
 
     status = get_status(dut)
@@ -80,7 +82,7 @@ async def test_fifo(dut):
 
     for index, data in enumerate(data_values):
 
-        # Apply data and write enable before clock edge
+        # Apply data and write enable well before the next clock edge
         dut.ui_in.value = data
         dut.uio_in.value = 0b01
 
