@@ -5,8 +5,20 @@ from cocotb.triggers import RisingEdge, Timer
 
 
 async def clock_cycle(dut):
+    """Wait for one rising clock edge and allow RTL updates."""
     await RisingEdge(dut.clk)
     await Timer(1, unit="ns")
+
+
+def get_status(dut):
+    """Read status output safely."""
+    value = dut.uio_out.value
+
+    assert value.is_resolvable, (
+        f"Unknown status output detected: {value}"
+    )
+
+    return int(value)
 
 
 @cocotb.test()
@@ -14,65 +26,91 @@ async def test_fifo(dut):
 
     dut._log.info("Starting 8-bit FIFO verification")
 
-    # 1. Initialize inputs BEFORE starting the clock
+    # ------------------------------------------------
+    # 1. Initialize all inputs
+    # ------------------------------------------------
+
     dut.clk.value = 0
     dut.rst_n.value = 0
     dut.ena.value = 1
     dut.ui_in.value = 0
     dut.uio_in.value = 0
 
+    # ------------------------------------------------
     # 2. Start clock
+    # ------------------------------------------------
+
     cocotb.start_soon(
         Clock(dut.clk, 10, unit="ns").start()
     )
 
-    # 3. Apply synchronous active-low reset for two clock cycles
+    # ------------------------------------------------
+    # 3. Apply active-low reset
+    # ------------------------------------------------
+
     await clock_cycle(dut)
     await clock_cycle(dut)
 
-    # Release reset
     dut.rst_n.value = 1
+
     await clock_cycle(dut)
 
-    # Check status signals are known
-    status_value = dut.uio_out.value
+    status = get_status(dut)
 
-    assert status_value.is_resolvable, (
-        f"Unknown status output after reset: {status_value}"
+    assert (status & 0x08) != 0, (
+        "FIFO should be EMPTY after reset"
     )
-
-    status = int(status_value)
-
-    assert (status & 0x08) != 0, "FIFO should be EMPTY"
 
     dut._log.info("PASS: Reset and empty condition")
 
+    # ------------------------------------------------
     # 4. Write four data values
+    # ------------------------------------------------
+
     data_values = [10, 20, 30, 40]
 
-    for data in data_values:
+    for index, data in enumerate(data_values):
+
         dut.ui_in.value = data
-        dut.uio_in.value = 0b01
+        dut.uio_in.value = 0b01  # Write enable
+
         await clock_cycle(dut)
+
+        status = get_status(dut)
+
+        count_bits = (status >> 4) & 0b11
+        full_flag = (status >> 2) & 1
+        empty_flag = (status >> 3) & 1
+
+        dut._log.info(
+            f"Write {index + 1}: "
+            f"Data={data}, "
+            f"Status={status:08b}, "
+            f"Count bits={count_bits}, "
+            f"Full={full_flag}, "
+            f"Empty={empty_flag}"
+        )
 
     dut.uio_in.value = 0
 
-    dut._log.info("PASS: Four data values written")
+    dut._log.info("Completed four write attempts")
 
-    # 5. Check full condition
-    status_value = dut.uio_out.value
+    # ------------------------------------------------
+    # 5. Check FIFO full condition
+    # ------------------------------------------------
 
-    assert status_value.is_resolvable, (
-        f"Unknown status output: {status_value}"
+    status = get_status(dut)
+
+    assert (status & 0x04) != 0, (
+        f"FIFO should be FULL. Status={status:08b}"
     )
-
-    status = int(status_value)
-
-    assert (status & 0x04) != 0, "FIFO should be FULL"
 
     dut._log.info("PASS: FIFO full condition")
 
+    # ------------------------------------------------
     # 6. Check overflow protection
+    # ------------------------------------------------
+
     dut.ui_in.value = 99
     dut.uio_in.value = 0b01
 
@@ -80,49 +118,69 @@ async def test_fifo(dut):
 
     dut.uio_in.value = 0
 
-    status = int(dut.uio_out.value)
+    status = get_status(dut)
 
-    assert (status & 0x04) != 0, "FIFO full flag lost"
+    assert (status & 0x04) != 0, (
+        "FIFO full flag lost after overflow attempt"
+    )
 
     dut._log.info("PASS: Overflow protection")
 
+    # ------------------------------------------------
     # 7. Read and verify FIFO data
+    # ------------------------------------------------
+
     for expected_data in data_values:
 
-        actual_data_value = dut.uo_out.value
+        actual_value = dut.uo_out.value
 
-        assert actual_data_value.is_resolvable, (
-            f"Unknown FIFO data output: {actual_data_value}"
+        assert actual_value.is_resolvable, (
+            f"Unknown FIFO output: {actual_value}"
         )
 
-        actual_data = int(actual_data_value)
+        actual_data = int(actual_value)
+
+        dut._log.info(
+            f"Reading: Expected={expected_data}, "
+            f"Actual={actual_data}"
+        )
 
         assert actual_data == expected_data, (
-            f"Expected {expected_data}, received {actual_data}"
+            f"Data mismatch: Expected {expected_data}, "
+            f"Received {actual_data}"
         )
 
-        dut.uio_in.value = 0b10
+        dut.uio_in.value = 0b10  # Read enable
+
         await clock_cycle(dut)
 
     dut.uio_in.value = 0
 
     dut._log.info("PASS: FIFO data ordering")
 
-    # 8. Check empty condition
-    status = int(dut.uio_out.value)
+    # ------------------------------------------------
+    # 8. Check FIFO empty condition
+    # ------------------------------------------------
 
-    assert (status & 0x08) != 0, "FIFO should be EMPTY"
+    status = get_status(dut)
+
+    assert (status & 0x08) != 0, (
+        "FIFO should be EMPTY after reading all data"
+    )
 
     dut._log.info("PASS: FIFO empty condition")
 
+    # ------------------------------------------------
     # 9. Check underflow protection
+    # ------------------------------------------------
+
     dut.uio_in.value = 0b10
 
     await clock_cycle(dut)
 
     dut.uio_in.value = 0
 
-    status = int(dut.uio_out.value)
+    status = get_status(dut)
 
     assert (status & 0x08) != 0, (
         "FIFO should remain EMPTY after invalid read"
@@ -130,6 +188,11 @@ async def test_fifo(dut):
 
     dut._log.info("PASS: Underflow protection")
 
-    dut._log.info("--------------------------------")
+    # ------------------------------------------------
+    # 10. Verification completed
+    # ------------------------------------------------
+
+    dut._log.info("================================")
     dut._log.info("ALL FIFO TESTS PASSED SUCCESSFULLY")
-    dut._log.info("--------------------------------")
+    dut._log.info("================================")
+
