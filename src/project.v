@@ -69,19 +69,20 @@ module tt_um_divakar05_12_fifo (
         end
     end
 
-    // Data output
-    assign uo_out = empty ? 8'd0 : mem[rd_ptr];
-
+    
     // Status outputs
     assign uio_out = {
-        4'b0000,
+        2'b00,
         count[1:0],
         empty,
-        full
+        full,
+        2'b00
     };
 
-    // Enable lower four bidirectional pins as outputs
-    assign uio_oe = 8'b00001111;
+    // uio[0:1] are inputs.
+    // uio[2:5] are outputs.
+    assign uio_oe = 8'b00111100;
+
 
 endmodule
 
