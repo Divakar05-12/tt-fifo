@@ -61,24 +61,16 @@ visible, together with their routing.
 
 ## Flow explanation
 
-**Synthesis:** *(write in your own words)* The Verilog in `src/project.v` is converted
-into a netlist of SKY130 standard cells such as flip-flops, muxes and logic gates.
+**Synthesis:** My FIFO is written in Verilog, which describes what the circuit should do. Synthesis turns that code into real logic gates and flip-flops from the SKY130 library. In my design it produced 216 cells, including 41 flip-flops that store the data.
 
-**Floorplan:** *(write in your own words)* The tile area, rows for the cells, power
-straps and pin positions are defined.
+**Floorplan:** This step decides the size and shape of the chip area and divides it into rows where cells can sit. It also lays out the power lines (VPWR and VGND) and decides where the input and output pins go.
 
-**Placement:** *(write in your own words)* Cells are positioned in the rows so connected
-cells are close together and nothing overlaps.
+**Placement:** The tool places every cell into the rows. Cells that connect to each other are put close together so the wires are short. Cells must not overlap. My logic ended up in the upper part of the tile, and only 12.956 % of the area was used.
 
-**Clock-tree synthesis:** *(write in your own words)* Clock buffers are added so the
-clock reaches all 41 flip-flops at nearly the same time. Delay cells (for example
-`hold27`) were also inserted to fix hold-time violations.
+**Clock-tree synthesis:** The clock signal has to reach all the flip-flops at almost the same time. This step adds clock buffers that spread the clock evenly. The tool also added delay cells such as `hold27` to fix hold-time problems, where data changes too quickly after the clock edge.
 
-**Routing:** *(write in your own words)* The cell pins are connected with metal wires on
-several layers and vias.
+**Routing:** After placement the cells are still not connected. Routing draws metal wires and vias on different layers to join the cell pins as in the netlist. My design used about 4774 um of wire in total.
 
-**DRC:** *(write in your own words)* Checks the finished layout against the foundry
-manufacturing rules (minimum width and spacing).
+**DRC (Design Rule Check):** The factory can only make shapes that follow certain rules, such as a minimum wire width and a minimum gap between wires. DRC checks the whole layout against these rules. My design passed the checks.
 
-**LVS:** *(write in your own words)* Compares the netlist extracted from the layout with
-the synthesised netlist to prove both describe the same circuit.
+**LVS (Layout vs Schematic):** LVS reads the finished layout, rebuilds the circuit from it, and compares it with the original netlist from synthesis. If they match, the layout is the same circuit I designed.
